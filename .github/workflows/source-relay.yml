@@ -16,6 +16,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: source-relay
+  cancel-in-progress: false
+
 jobs:
   relay:
     runs-on: ubuntu-latest

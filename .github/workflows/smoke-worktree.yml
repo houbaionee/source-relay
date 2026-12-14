@@ -1,0 +1,68 @@
+name: smoke-worktree
+on:
+  push:
+    paths:
+      - .github/workflows/smoke-worktree.yml
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: https://github.com/kajisho5/ffmpeg-skill.git
+      REF: ''
+      MODE: worktree
+    steps:
+      - name: Clone and package
+        run: |
+          set -euo pipefail
+          case "$SOURCE" in
+            https://github.com/*/*.git) ;;
+            *) echo '只接受 https://github.com/owner/repo.git'; exit 2 ;;
+          esac
+          args=(--depth 1)
+          if [ -n "$REF" ]; then args+=(--branch "$REF"); fi
+          case "$MODE" in
+            worktree)
+              git clone "${args[@]}" "$SOURCE" src
+              sha=$(git -C src rev-parse HEAD)
+              pkg="source-$sha.tar.gz"
+              tar --exclude=.git -C src -czf "$pkg" .
+              ;;
+            bundle)
+              # 完整历史必须 mirror;浅 bundle 缺父提交,不能使用
+              git clone --mirror "$SOURCE" src.git
+              sha=$(git -C src.git rev-parse HEAD)
+              pkg="bundle-$sha.bundle"
+              git -C src.git bundle create "../$pkg" --all
+              ;;
+            bare)
+              # 浅 bare 目录可解包后 clone;不要改成 git bundle
+              git clone --bare "${args[@]}" "$SOURCE" src.git
+              sha=$(git -C src.git rev-parse HEAD)
+              pkg="bare-$sha.tar.gz"
+              tar -czf "$pkg" src.git
+              ;;
+          esac
+          size=$(stat -c%s "$pkg")
+          if [ "$size" -ge 2147483648 ]; then
+            echo "::error::$pkg 达到/超过 2GiB,需先分卷后再上传"
+            exit 1
+          fi
+          echo "PKG=$pkg" >> "$GITHUB_ENV"
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          sha256sum "$pkg" > "$pkg.sha256"
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="relay-${GITHUB_RUN_ID}-$(date +%Y%m%d%H%M%S)"
+          gh release create "$tag" "$PKG" "$PKG.sha256" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Source relay $SHA" \
+            --notes "Source: $SOURCE; ref: ${REF:-default}; mode: $MODE; commit: $SHA"
+          echo "发布 tag: $tag" >> "$GITHUB_STEP_SUMMARY"

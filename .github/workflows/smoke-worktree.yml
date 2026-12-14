@@ -13,7 +13,7 @@ jobs:
     env:
       SOURCE: https://github.com/kajisho5/ffmpeg-skill.git
       REF: ''
-      MODE: bundle
+      MODE: bare
     steps:
       - name: Clone and package
         run: |
